@@ -149,6 +149,8 @@ void* APIENTRY_GL4ES gl4es_GetProcAddress(const char *name) {
         _ARB(glFramebufferTextureLayer);
         _ARB(glBlitFramebuffer);
         _EX(glDrawBuffers);
+        _EX(glInvalidateFramebuffer);
+        _EXT(glDiscardFramebuffer);
         _ARB(glDrawBuffers);
         _EX(glClearBufferiv);
         _EX(glClearBufferuiv);

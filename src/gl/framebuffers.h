@@ -26,6 +26,8 @@ void APIENTRY_GL4ES gl4es_glRenderbufferStorageMultisample(GLenum target, GLsize
 void APIENTRY_GL4ES gl4es_glFramebufferTextureLayer(	GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer);    // naive Wrap
 void APIENTRY_GL4ES gl4es_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter);
 
+void APIENTRY_GL4ES gl4es_glInvalidateFramebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments);
+void APIENTRY_GL4ES gl4es_glDiscardFramebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments);
 void APIENTRY_GL4ES gl4es_glDrawBuffers(GLsizei n, const GLenum *bufs);
 void APIENTRY_GL4ES gl4es_glNamedFramebufferDrawBuffers(GLuint framebuffer, GLsizei n, const GLenum *bufs);
 

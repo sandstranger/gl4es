@@ -8,6 +8,7 @@
 #include "glstate.h"
 #include "init.h"
 #include "loader.h"
+#include <string.h>
 
 //#define DEBUG
 #ifdef DEBUG
@@ -1749,6 +1750,79 @@ void gl4es_restoreCurrentFBO()
 
 // direct wrapper
 
+// glInvalidateFramebuffer (OpenGL 4.3 / ES 3.0) and glDiscardFramebufferEXT (GL_EXT_discard_framebuffer): the driver
+// may drop the attachments' contents instead of writing them back to memory (a tile based GPU then does not store
+// depth/stencil at the end of the render pass). The begin/end batch still pending is drawn first; the default
+// framebuffer's attachments are those of gl4es' main FBO when it draws into one. Without a native entry point (no
+// ES 3 context, no extension) the hint is dropped, as the driver may do anyway.
+typedef void (APIENTRY_GLES * gl4es_invalidate_fb_ptr)(GLenum target, GLsizei numAttachments, const GLenum *attachments);
+
+static void gl4es_invalidate_framebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments) {
+    static int loaded = 0;
+    static gl4es_invalidate_fb_ptr native_invalidate = NULL;
+    static gl4es_invalidate_fb_ptr native_discard = NULL;
+    if (!loaded) {
+        loaded = 1;
+        LOAD_GLES(glGetString);
+        const char *version = gles_glGetString ? (const char*)gles_glGetString(GL_VERSION) : NULL;
+        if (version && !strncmp(version, "OpenGL ES ", 10) && version[10] >= '3' && version[10] <= '9')
+            native_invalidate = (gl4es_invalidate_fb_ptr)proc_address(gles, "glInvalidateFramebuffer");
+        if (!native_invalidate) {
+            const char *extensions = gles_glGetString ? (const char*)gles_glGetString(GL_EXTENSIONS) : NULL;
+            if (extensions && strstr(extensions, "GL_EXT_discard_framebuffer")) {
+                LOAD_EGL(eglGetProcAddress);
+                if (egl_eglGetProcAddress)
+                    native_discard = (gl4es_invalidate_fb_ptr)egl_eglGetProcAddress("glDiscardFramebufferEXT");
+            }
+        }
+    }
+    // not something a display list records
+    if (glstate->list.active && !glstate->list.pending) {
+        noerrorShim();
+        return;
+    }
+    FLUSH_BEGINEND;
+    if ((!native_invalidate && !native_discard) || numAttachments <= 0 || !attachments) {
+        noerrorShim();
+        return;
+    }
+
+    // gl4es binds only GL_FRAMEBUFFER natively (the read framebuffer is its own)
+    target = GL_FRAMEBUFFER;
+    const int intoMainFBO = (glstate->fbo.fbo_draw == NULL || glstate->fbo.fbo_draw->id == 0) && glstate->fbo.mainfbo_fbo;
+    GLenum names[16];
+    int count = 0;
+    for (int i = 0; i < numAttachments && count < 15; i++) {
+        GLenum attachment = attachments[i];
+        if (intoMainFBO) {
+            if (attachment == GL_COLOR) attachment = GL_COLOR_ATTACHMENT0;
+            else if (attachment == GL_DEPTH) attachment = GL_DEPTH_ATTACHMENT;
+            else if (attachment == GL_STENCIL) attachment = GL_STENCIL_ATTACHMENT;
+        }
+        // GL_EXT_discard_framebuffer has no name for both at once
+        if (attachment == GL_DEPTH_STENCIL_ATTACHMENT && !native_invalidate) {
+            names[count++] = GL_DEPTH_ATTACHMENT;
+            attachment = GL_STENCIL_ATTACHMENT;
+        }
+        names[count++] = attachment;
+    }
+    if (native_invalidate)
+        native_invalidate(target, count, names);
+    else
+        native_discard(target, count, names);
+    noerrorShim();
+}
+
+void APIENTRY_GL4ES gl4es_glInvalidateFramebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments) {
+    DBG(printf("glInvalidateFramebuffer(%s, %d, %p)\n", PrintEnum(target), numAttachments, attachments);)
+    gl4es_invalidate_framebuffer(target, numAttachments, attachments);
+}
+
+void APIENTRY_GL4ES gl4es_glDiscardFramebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments) {
+    DBG(printf("glDiscardFramebufferEXT(%s, %d, %p)\n", PrintEnum(target), numAttachments, attachments);)
+    gl4es_invalidate_framebuffer(target, numAttachments, attachments);
+}
+
 AliasExport(void,glGenFramebuffers,,(GLsizei n, GLuint *ids));
 AliasExport(void,glDeleteFramebuffers,,(GLsizei n, GLuint *framebuffers));
 AliasExport(GLboolean,glIsFramebuffer,,(GLuint framebuffer));
@@ -1814,3 +1888,7 @@ AliasExport(void,glClearNamedFramebufferiv,EXT,(GLuint framebuffer, GLenum buffe
 AliasExport(void,glClearNamedFramebufferuiv,EXT,(GLuint framebuffer, GLenum buffer, GLint drawbuffer, const GLuint *value));
 AliasExport(void,glClearNamedFramebufferfv,EXT,(GLuint framebuffer, GLenum buffer, GLint drawbuffer, const GLfloat *value));
 AliasExport(void,glClearNamedFramebufferfi,EXT,(GLuint framebuffer, GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil));
+
+// Invalidate / discard
+AliasExport(void,glInvalidateFramebuffer,,(GLenum target, GLsizei numAttachments, const GLenum *attachments));
+AliasExport(void,glDiscardFramebuffer,EXT,(GLenum target, GLsizei numAttachments, const GLenum *attachments));
