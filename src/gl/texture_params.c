@@ -206,7 +206,13 @@ void APIENTRY_GL4ES gl4es_glBindTexture(GLenum target, GLuint texture) {
             case GL_TEXTURE_CUBE_MAP_NEGATIVE_Y:
             case GL_TEXTURE_CUBE_MAP_POSITIVE_Z:
             case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z:
+                // glActiveTexture only records the unit: make it the GLES one first, or the cube map lands on
+                // whichever unit GLES had active last and this unit samples an empty (black) cube
+                realize_active();
                 gles_glBindTexture(target, tex?tex->glname:0);
+                // its sampler state reaches GLES with the unit in realize_textures
+                if (glstate->bound_changed < glstate->texture.active+1)
+                    glstate->bound_changed = glstate->texture.active+1;
                 break;
             case GL_TEXTURE_1D:
             case GL_TEXTURE_2D:
@@ -344,6 +350,9 @@ void APIENTRY_GL4ES gl4es_glTexParameterfv(GLenum target, GLenum pname, const GL
         realize_bound(glstate->texture.active, target);
         gles_glTexParameterfv(rtarget, pname, params);
         errorGL();
+    } else if (glstate->bound_changed < glstate->texture.active+1) {
+        // a sampler parameter (filter, wrap...) reaches GLES with the unit in realize_textures
+        glstate->bound_changed = glstate->texture.active+1;
     }
 }
 
@@ -865,8 +874,8 @@ void realize_textures(int drawing) {
     DBG(printf("realize_textures(%d), glstate->bound_changed=%d, glstate->enable.texture[0]=%X glsate->actual_tex2d[0]=%u\n", drawing, glstate->bound_changed, glstate->enable.texture[0], glstate->actual_tex2d[0]);)
 #endif
     for (int i=0; i<glstate->bound_changed; i++) {
-        // get highest priority texture unit
-        int tmp = glstate->enable.texture[glstate->texture.active];
+        // get highest priority texture unit (of this unit: it was the active one's for every unit)
+        int tmp = glstate->enable.texture[i];
         int tgt = ENABLED_TEX2D; // default to TEX2D
         if(IS_TEX3D(tmp))
             tgt = ENABLED_TEX3D;
@@ -948,6 +957,14 @@ void realize_textures(int drawing) {
             }
         }
         realize_1texture(target, i, tex, glstate->samplers.sampler[i]);
+        // A cube map is bound on its GLES unit by glBindTexture itself, and a program samples it with no
+        // glEnable(GL_TEXTURE_CUBE_MAP) on the unit: its filters and wraps go to GLES here too, whatever is
+        // enabled, or it keeps GLES' default GL_NEAREST_MIPMAP_LINEAR and samples as incomplete (black) with one level.
+        if(tgt!=ENABLED_CUBE_MAP) {
+            gltexture_t *cube = glstate->texture.bound[i][ENABLED_CUBE_MAP];
+            if(cube && cube->glname)
+                realize_1texture(GL_TEXTURE_CUBE_MAP, i, cube, glstate->samplers.sampler[i]);
+        }
     }
     glstate->bound_changed = 0;
 }
