@@ -210,12 +210,12 @@ void APIENTRY_GL4ES gl4es_glGetCompressedTextureImage(GLuint texture, GLenum tar
 
 #undef text
 #define text(f) \
-  GLenum old_tex = glstate->texture.active; \
+  GLenum old_tex = GL_TEXTURE0 + glstate->texture.active; /* the unit as an enum, as texunit */ \
   if(texunit != old_tex) gl4es_glActiveTexture(texunit); \
   gl4es_##f; \
   if(texunit != old_tex) gl4es_glActiveTexture(old_tex)
 #define texc(f) \
-  GLenum old_tex = glstate->texture.client; \
+  GLenum old_tex = GL_TEXTURE0 + glstate->texture.client; /* the unit as an enum, as texunit */ \
   if(texunit != old_tex) gl4es_glClientActiveTexture(texunit); \
   gl4es_##f; \
   if(texunit != old_tex) gl4es_glClientActiveTexture(old_tex)
@@ -460,9 +460,9 @@ void APIENTRY_GL4ES gl4es_glGet##XXX##Indexedv(GLenum target, GLuint index, GL##
         case GL_TEXTURE_RECTANGLE_ARB: \
         { \
             int old = glstate->texture.active; \
-            if(old!=index+GL_TEXTURE0) gl4es_glActiveTexture(index+GL_TEXTURE0); \
+            if(old!=index) gl4es_glActiveTexture(index+GL_TEXTURE0); \
             gl4es_glGet##XXX##v(target, data); \
-            if(old!=index+GL_TEXTURE0) gl4es_glActiveTexture(old); \
+            if(old!=index) gl4es_glActiveTexture(old+GL_TEXTURE0); \
         } \
         break; \
         case GL_TEXTURE_COORD_ARRAY: \
@@ -502,7 +502,7 @@ void APIENTRY_GL4ES gl4es_glEnableIndexed(GLenum cap, GLuint index) {
     int old = glstate->texture.active;
     if(old!=index) gl4es_glActiveTexture(index+GL_TEXTURE0);
     gl4es_glEnable(cap);
-    if(old!=index) gl4es_glActiveTexture(old);
+    if(old!=index) gl4es_glActiveTexture(old+GL_TEXTURE0);
 }
 
 void APIENTRY_GL4ES gl4es_glDisableIndexed(GLenum cap, GLuint index) {
@@ -510,7 +510,7 @@ void APIENTRY_GL4ES gl4es_glDisableIndexed(GLenum cap, GLuint index) {
     int old = glstate->texture.active;
     if(old!=index) gl4es_glActiveTexture(index+GL_TEXTURE0);
     gl4es_glDisable(cap);
-    if(old!=index) gl4es_glActiveTexture(old);
+    if(old!=index) gl4es_glActiveTexture(old+GL_TEXTURE0);
 }
 
 GLboolean APIENTRY_GL4ES gl4es_glIsEnabledIndexed(GLenum cap, GLuint index) {
@@ -530,7 +530,7 @@ GLboolean APIENTRY_GL4ES gl4es_glIsEnabledIndexed(GLenum cap, GLuint index) {
             old = glstate->texture.active;
             if(old!=index) gl4es_glActiveTexture(index+GL_TEXTURE0);
             rv = gl4es_glIsEnabled(cap);
-            if(old!=index) gl4es_glActiveTexture(old);
+            if(old!=index) gl4es_glActiveTexture(old+GL_TEXTURE0);
             return rv;
         case GL_TEXTURE_COORD_ARRAY:
             old = glstate->texture.client;
