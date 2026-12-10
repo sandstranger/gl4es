@@ -658,6 +658,7 @@ void initialize_gl4es() {
     }
 
     env(LIBGL_LOGSHADERERROR, globals4es.logshader, "Log errors compiling shaders to the console");
+    env(LIBGL_LOGERRORS, globals4es.logerrors, "Log every GL error with the gl4es function it came from");
     env(LIBGL_SHADERNOGLES, globals4es.shadernogles, "Remove GLES part in shader");
     env(LIBGL_NOES2COMPAT, globals4es.noes2, "Don't expose GLX_EXT_create_context_es2_profile extension");
     env(LIBGL_NORMALIZE, globals4es.normalize, "Force normals to be normalized on FPE shaders");

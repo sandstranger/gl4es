@@ -62,6 +62,7 @@ typedef struct _globals4es {
  int notexarray;
  int nodepthtex;
  int logshader;
+ int logerrors;         // log each GL error with the gl4es function it came from (getter.c)
  int shadernogles;
  int floattex;
  int glxrecycle;

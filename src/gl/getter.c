@@ -10,6 +10,7 @@
 #include "matvec.h"
 #include "line.h"
 #include "texgen.h"
+#include "logs.h"
 
 #ifndef GL_LINE_WIDTH_GRANULARITY
 #define GL_LINE_WIDTH_GRANULARITY 0x0B23
@@ -45,6 +46,58 @@ GLenum APIENTRY_GL4ES gl4es_glGetError(void) {
 	return err;
 }
 AliasExport(GLenum,glGetError,,());
+
+// LIBGL_LOGERRORS: the gl4es function each GL error came from. A function's error is logged the first time, then
+// at its 10th, 100th, 1000th... occurrence, so an error made every frame does not flood the log.
+#define GL4ES_ERROR_TRACE_SLOTS 128
+typedef struct {
+    const char* func;
+    GLenum error;
+    int fromGLES;
+    unsigned int count;
+} gl4es_error_trace_t;
+static gl4es_error_trace_t gl4es_error_traces[GL4ES_ERROR_TRACE_SLOTS];
+
+static void gl4es_traceError(const char* func, GLenum error, int fromGLES) {
+    gl4es_error_trace_t* slot = NULL;
+    for (int i = 0; i < GL4ES_ERROR_TRACE_SLOTS; ++i) {
+        gl4es_error_trace_t* trace = &gl4es_error_traces[i];
+        if (trace->func == NULL) {
+            trace->func = func;
+            trace->error = error;
+            trace->fromGLES = fromGLES;
+            slot = trace;
+            break;
+        }
+        if (trace->func == func && trace->error == error && trace->fromGLES == fromGLES) {
+            slot = trace;
+            break;
+        }
+    }
+    unsigned int count = 1;
+    if (slot) {
+        count = ++slot->count;
+        unsigned int mark = 1;
+        while (mark < count && mark < 1000000000u)
+            mark *= 10;
+        if (count != mark)
+            return;
+    }
+    LogPrintf("GL error %s (0x%04X) %s %s, %u time%s\n", PrintEnum(error), error,
+        fromGLES ? "from the GLES driver after" : "set by", func, count, count > 1 ? "s" : "");
+}
+
+void gl4es_traceShimError(const char* func, GLenum error) {
+    gl4es_traceError(func, error, 0);
+}
+
+GLenum gl4es_traceGLESError(const char* func) {
+    LOAD_GLES(glGetError);
+    GLenum err = gles_glGetError();
+    if (err != GL_NO_ERROR)
+        gl4es_traceError(func, err, 1);
+    return err;
+}
 
 void APIENTRY_GL4ES gl4es_glGetPointerv(GLenum pname, GLvoid* *params) {
     DBG(printf("glGetPointerv(%s, %p)\n", PrintEnum(pname), params);)

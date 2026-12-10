@@ -1,7 +1,8 @@
 #include "logs.h"
 #include "init.h"
 #include <stdarg.h>
-#if defined(ANDROID) && defined(USE_ANDROID_LOG)
+// On Android the messages go to logcat (tag LIBGL): a process' stdout and stderr go nowhere there
+#if defined(ANDROID)
 #include <android/log.h>
 #endif
 //----------------------------------------------------------------------------
@@ -11,7 +12,7 @@ void LogPrintf_NoPrefix(const char *fmt,...)
 {
 	va_list args;
 	va_start(args,fmt);
-	#if defined(ANDROID) && defined(USE_ANDROID_LOG)
+	#if defined(ANDROID)
 	__android_log_vprint(ANDROID_LOG_INFO, "LIBGL", fmt, args);
 	#else
 	vprintf(fmt,args);
@@ -26,11 +27,11 @@ void LogFPrintf(FILE *fp,const char *fmt,...)
 	#endif
 	va_list args;
 	va_start(args,fmt);
-	#if defined(ANDROID) && defined(USE_ANDROID_LOG)
-	// also on logcat
+	#if defined(ANDROID)
 	__android_log_vprint(ANDROID_LOG_INFO, "LIBGL", fmt, args);
-	#endif
+	#else
 	vfprintf(fp,fmt,args);
+	#endif
 	va_end(args);
 }
 //----------------------------------------------------------------------------
@@ -41,7 +42,7 @@ void LogPrintf(const char *fmt,...)
 	#endif
 	va_list args;
 	va_start(args,fmt);
-	#if defined(ANDROID) && defined(USE_ANDROID_LOG)
+	#if defined(ANDROID)
 	__android_log_vprint(ANDROID_LOG_INFO, "LIBGL", fmt, args);
 	#else
 	vprintf(fmt,args);
