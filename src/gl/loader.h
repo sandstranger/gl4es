@@ -141,24 +141,35 @@ EXPORT extern void *egl;
   #define THREAD_LOCAL 
 #endif
 
+// The looked-up GLES/EGL pointer is process-wide, and so is the flag that says it was looked up. The flag was
+// thread-local: below Android 10 (API 29) that is emulated TLS, a __emutls_get_address call in every GL entry
+// point, and it bought nothing. It is published after the pointer (release/acquire), so a thread that sees it
+// set sees the pointer too; two threads racing the first call both store the same pointer.
+#if defined(_MSC_VER)
+  #define GL4ES_LOADED(v)     (*(volatile int*)&(v))
+  #define GL4ES_SET_LOADED(v) (*(volatile int*)&(v) = 1)
+#else
+  #define GL4ES_LOADED(v)     __atomic_load_n(&(v), __ATOMIC_ACQUIRE)
+  #define GL4ES_SET_LOADED(v) __atomic_store_n(&(v), 1, __ATOMIC_RELEASE)
+#endif
+
 #define DEFINE_RAW(lib, name) static name##_PTR lib##_##name = NULL
 #define LOAD_RAW(lib, name, ...) \
     { \
-        static THREAD_LOCAL bool first = true; \
-        if (first) { \
-            first = false; \
+        static int loaded = 0; \
+        if (!GL4ES_LOADED(loaded)) { \
             if (lib != NULL) { \
                 lib##_##name = (name##_PTR)__VA_ARGS__; \
             } \
             WARN_NULL(lib##_##name); \
+            GL4ES_SET_LOADED(loaded); \
         } \
     }
 
 #define LOAD_RAW_3(lib, name, fnc1, fnc2, ...) \
     { \
-        static THREAD_LOCAL bool first = true; \
-        if (first) { \
-            first = false; \
+        static int loaded = 0; \
+        if (!GL4ES_LOADED(loaded)) { \
             if (lib != NULL) { \
                 lib##_##name = (name##_PTR)fnc1; \
                 if(! lib##_##name) \
@@ -167,30 +178,31 @@ EXPORT extern void *egl;
                     __VA_ARGS__ \
                 } \
             } \
+            GL4ES_SET_LOADED(loaded); \
         } \
     }
 
 #define LOAD_RAW_SILENT(lib, name, ...) \
     { \
-        static THREAD_LOCAL bool first = true; \
-        if (first) { \
-            first = false; \
+        static int loaded = 0; \
+        if (!GL4ES_LOADED(loaded)) { \
             if (lib != NULL) { \
                 lib##_##name = (name##_PTR)__VA_ARGS__; \
             } \
+            GL4ES_SET_LOADED(loaded); \
         } \
     }
 
 #define LOAD_RAW_ALT(lib, alt, name, ...) \
     { \
-        static THREAD_LOCAL bool first = true; \
-        if (first) { \
-            first = false; \
+        static int loaded = 0; \
+        if (!GL4ES_LOADED(loaded)) { \
             if (lib != NULL) { \
                 lib##_##name = (name##_PTR)__VA_ARGS__; \
             } \
             if(lib##_##name == NULL) \
                 lib##_##name = alt##_##name; \
+            GL4ES_SET_LOADED(loaded); \
         } \
     }
 
