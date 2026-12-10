@@ -59,6 +59,39 @@ static int testGLSL(const char* version, int uniformLoc) {
     return compiled;
 }
 
+// ESSL forbids overloading a built-in function (desktop GLSL 1.20 allowed it); some compilers take it anyway. The
+// converter's int/float overloads (HackAltClamp...) are only of use where they compile: on a compiler that refuses
+// them (Mali: "S0054: Overloading built-in function 'clamp' not allowed") every shader calling clamp/min/max/pow/mod
+// failed, even one that passes floats.
+static int testOverloadBuiltins() {
+    LOAD_GLES2(glCreateShader);
+    LOAD_GLES2(glShaderSource);
+    LOAD_GLES2(glCompileShader);
+    LOAD_GLES2(glGetShaderiv);
+    LOAD_GLES2(glDeleteShader);
+    LOAD_GLES(glGetError);
+
+    GLuint shad = gles_glCreateShader(GL_FRAGMENT_SHADER);
+    const char* shadTest[1] = {
+        "#version 100\n"
+        "precision mediump float;\n"
+        "float clamp(float f, int a, int b) {\n"
+        " return clamp(f, float(a), float(b));\n"
+        "}\n"
+        "void main() {\n"
+        " gl_FragColor = vec4(clamp(0.5, 0, 1));\n"
+        "}\n"
+    };
+    gles_glShaderSource(shad, 1, shadTest, NULL);
+    gles_glCompileShader(shad);
+    GLint compiled = 0;
+    gles_glGetShaderiv(shad, GL_COMPILE_STATUS, &compiled);
+    gles_glDeleteShader(shad);
+    gles_glGetError(); // reset GL Error
+
+    return compiled;
+}
+
 static int testTextureCubeLod() {
     LOAD_GLES2(glCreateShader);
     LOAD_GLES2(glShaderSource);
@@ -501,6 +534,9 @@ void GetHardwareExtensions(int notest)
             hardext.glsl300es = 1;
         if(testGLSL("#version 310 es", 1))
             hardext.glsl310es = 1;
+        hardext.overloadbuiltins = testOverloadBuiltins();
+        SHUT_LOGD("Overloading built-in functions %s\n", hardext.overloadbuiltins ? "supported: int/float overloads used"
+                                                                                    : "refused: no int/float overloads");
     }
     if(!gl4es_original_renderer) {
         const char* renderer = (const char *) gles_glGetString(GL_RENDERER);

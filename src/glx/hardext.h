@@ -73,6 +73,7 @@ typedef struct _hardext {
     int shader_fbfetch; // GL_ARM_shader_framebuffer_fetch
     int glsl120;        // does version 120 glsl shader are supported ?
     int glsl300es;      // does version 300es glsl shader are supported ?
+    int overloadbuiltins; // the compiler takes a user overload of a built-in (the int/float hacks of shaderconv)
     int glsl310es;      // does version 300es glsl shader are supported ?
 } hardext_t;
 

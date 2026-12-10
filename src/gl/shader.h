@@ -35,6 +35,11 @@ struct shader_s {
     char*           converted;  // converted source (or null if nothing)
     // shaderconv
     shaderconv_need_t  need;    // the varying need / provide of the shader
+    // the shader cache entry of the last glShaderSource, stored by glCompileShader once the driver compiled it:
+    // a conversion the driver refused is never kept (it came back from the cache on every start)
+    char*           cache_key;
+    char*           cache_source;
+    shaderconv_need_t cache_need;
 }; // shader_t defined in oldprogram.h
 
 KHASH_MAP_DECLARE_INT(shaderlist, struct shader_s *);

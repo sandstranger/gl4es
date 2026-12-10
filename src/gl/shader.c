@@ -64,6 +64,13 @@ GLuint APIENTRY_GL4ES gl4es_glCreateShader(GLenum shaderType) {
     return shader;
 }
 
+static void shader_cache_pending_free(shader_t *glshader) {
+    free(glshader->cache_key);
+    free(glshader->cache_source);
+    glshader->cache_key = NULL;
+    glshader->cache_source = NULL;
+}
+
 void actually_deleteshader(GLuint shader) {
     khint_t k;
     khash_t(shaderlist) *shaders = glstate->glsl->shaders;
@@ -76,6 +83,7 @@ void actually_deleteshader(GLuint shader) {
                 free(glshader->source);
             if(glshader->converted)
                 free(glshader->converted);
+            shader_cache_pending_free(glshader);
             free(glshader);
         }
     }
@@ -125,6 +133,16 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
     if(gles_glCompileShader) {
         gles_glCompileShader(glshader->id);
         errorGL();
+        if(glshader->cache_key && glshader->cache_source) {
+            extern void shadercache_store(const char* key, const char* source, const void* meta, uint32_t meta_len);
+            LOAD_GLES2(glGetShaderiv);
+            GLint compiled = 0;
+            gles_glGetShaderiv(glshader->id, GL_COMPILE_STATUS, &compiled);
+            if(compiled == GL_TRUE)
+                shadercache_store(glshader->cache_key, glshader->cache_source, &glshader->cache_need,
+                                  sizeof(glshader->cache_need));
+        }
+        shader_cache_pending_free(glshader);
         if(globals4es.logshader) {
             // get compile status and print shaders sources if compile fail...
             LOAD_GLES2(glGetShaderiv);
@@ -205,6 +223,7 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
         cachedSource = NULL;
     }
     if (cachedSource) {
+        shader_cache_pending_free(glshader);	// already cached: nothing to store
         memcpy(&glshader->need, cachedNeed, sizeof(glshader->need));
         free(cachedNeed);
         if (glshader->converted) {
@@ -237,9 +256,12 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
         else
             glshader->converted = ConvertShader(glshader->source, glshader->type == GL_VERTEX_SHADER ? 1 : 0, &glshader->need);
 
-        // save converted result to cache
+        // kept for glCompileShader, which stores it in the cache if the driver compiles it
+        shader_cache_pending_free(glshader);
         if (glshader->converted) {
-            shadercache_store(cacheKey, glshader->converted, &glshader->need, sizeof(glshader->need));
+            glshader->cache_key = strdup(cacheKey);
+            glshader->cache_source = strdup(glshader->converted);
+            glshader->cache_need = glshader->need;
             sources[0] = glshader->converted;
         } else {
             sources[0] = glshader->source;
