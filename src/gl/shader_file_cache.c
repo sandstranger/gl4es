@@ -99,7 +99,7 @@ static char* shadercache_build_path(const char* key)
     path = (char*)malloc(need);
     if (!path) return NULL;
 
-    snprintf(path, need, "%s/v1/%c%c/%c%c/%s_%s.bin",
+    snprintf(path, need, "%s/v2/%c%c/%c%c/%s_%s.bin",
              g_shadercache_root,
              a[0], a[1],
              a[2], a[3],
@@ -126,7 +126,10 @@ void gl4es_shadercache_set_root(const char* root_dir)
     pthread_mutex_unlock(&g_shadercache_mutex);
 }
 
-void shadercache_build_key(GLenum shader_type, const char* source, char* out, size_t outsz)
+// The key covers what the conversion reads: the shader type, the context, the source and the shader's need as
+// it enters the conversion (extra), which the link can have widened (redoShader) before a shader is re-sourced.
+void shadercache_build_key(GLenum shader_type, const char* source, const void* extra, size_t extra_len,
+                           char* out, size_t outsz)
 {
     char version_buf[32];
     char flags_buf[64];
@@ -146,6 +149,7 @@ void shadercache_build_key(GLenum shader_type, const char* source, char* out, si
 
     src_len = source ? strlen(source) : 0;
     mat_len = strlen(version_buf) + src_len + 1;
+    if (!extra) extra_len = 0;
 
     material = (char*)malloc(mat_len);
     if (!material) {
@@ -158,12 +162,16 @@ void shadercache_build_key(GLenum shader_type, const char* source, char* out, si
 
     h1 = shadercache_fnv1a64(material, strlen(material), 1469598103934665603ULL);
     h2 = shadercache_fnv1a64(material, strlen(material), 1099511628211ULL ^ 0x517cc1b727220a95ULL);
+    if (extra_len) {
+        h1 = shadercache_fnv1a64(extra, extra_len, h1);
+        h2 = shadercache_fnv1a64(extra, extra_len, h2);
+    }
 
     shadercache_hex64(h1, ha);
     shadercache_hex64(h2, hb);
 
     snprintf(flags_buf, sizeof(flags_buf),
-             "v1|%s|h1=%s|h2=%s",
+             "v2|%s|h1=%s|h2=%s",
              version_buf, ha, hb);
 
     strncpy(out, flags_buf, outsz - 1);
@@ -172,7 +180,10 @@ void shadercache_build_key(GLenum shader_type, const char* source, char* out, si
     free(material);
 }
 
-int shadercache_load(const char* key, char** out_source)
+// An entry is the converted source and the metadata block the conversion's other outputs were stored as
+// (shader.c): *out_meta is malloc'd (NULL when the block is empty). An entry of file version 1 had no block,
+// so a hit gave a shader its converted text but not what the conversion had worked out about it.
+int shadercache_load(const char* key, char** out_source, void** out_meta, uint32_t* out_meta_len)
 {
     char* path;
     FILE* fp;
@@ -180,11 +191,15 @@ int shadercache_load(const char* key, char** out_source)
     uint32_t version;
     uint32_t key_len;
     uint32_t src_len;
+    uint32_t meta_len;
     char* stored_key;
     char* src;
+    void* meta = NULL;
 
-    if (!out_source) return 0;
+    if (!out_source || !out_meta || !out_meta_len) return 0;
     *out_source = NULL;
+    *out_meta = NULL;
+    *out_meta_len = 0;
 
     pthread_mutex_lock(&g_shadercache_mutex);
     path = shadercache_build_path(key);
@@ -201,11 +216,13 @@ int shadercache_load(const char* key, char** out_source)
     if (fread(magic, 1, 4, fp) != 4) goto fail;
     if (memcmp(magic, "G4SC", 4) != 0) goto fail;
     if (fread(&version, sizeof(version), 1, fp) != 1) goto fail;
-    if (version != 1) goto fail;
+    if (version != 2) goto fail;
     if (fread(&key_len, sizeof(key_len), 1, fp) != 1) goto fail;
     if (fread(&src_len, sizeof(src_len), 1, fp) != 1) goto fail;
+    if (fread(&meta_len, sizeof(meta_len), 1, fp) != 1) goto fail;
 
-    if (key_len == 0 || src_len == 0 || key_len > (4u * 1024u * 1024u) || src_len > (64u * 1024u * 1024u)) {
+    if (key_len == 0 || src_len == 0 || key_len > (4u * 1024u * 1024u) || src_len > (64u * 1024u * 1024u) ||
+        meta_len > (64u * 1024u * 1024u)) {
         goto fail;
     }
 
@@ -231,10 +248,21 @@ int shadercache_load(const char* key, char** out_source)
     }
     src[src_len] = '\0';
 
+    if (meta_len) {
+        meta = malloc(meta_len);
+        if (!meta || fread(meta, 1, meta_len, fp) != meta_len) {
+            free(meta);
+            free(stored_key);
+            free(src);
+            goto fail;
+        }
+    }
+
     fclose(fp);
     free(path);
 
     if (strcmp(stored_key, key) != 0) {
+        free(meta);
         free(stored_key);
         free(src);
         return 0;
@@ -242,6 +270,8 @@ int shadercache_load(const char* key, char** out_source)
 
     free(stored_key);
     *out_source = src;
+    *out_meta = meta;
+    *out_meta_len = meta_len;
     return 1;
 
     fail:
@@ -250,7 +280,7 @@ int shadercache_load(const char* key, char** out_source)
     return 0;
 }
 
-void shadercache_store(const char* key, const char* source)
+void shadercache_store(const char* key, const char* source, const void* meta, uint32_t meta_len)
 {
     char* path;
     char* tmp;
@@ -262,6 +292,7 @@ void shadercache_store(const char* key, const char* source)
     int ok = 0;
 
     if (!key || !source) return;
+    if (!meta) meta_len = 0;
 
     pthread_mutex_lock(&g_shadercache_mutex);
     path = shadercache_build_path(key);
@@ -300,7 +331,7 @@ void shadercache_store(const char* key, const char* source)
         return;
     }
 
-    version = 1;
+    version = 2;
     key_len = (uint32_t)strlen(key);
     src_len = (uint32_t)strlen(source);
 
@@ -309,8 +340,10 @@ void shadercache_store(const char* key, const char* source)
     ok = ok && (fwrite(&version, sizeof(version), 1, fp) == 1);
     ok = ok && (fwrite(&key_len, sizeof(key_len), 1, fp) == 1);
     ok = ok && (fwrite(&src_len, sizeof(src_len), 1, fp) == 1);
+    ok = ok && (fwrite(&meta_len, sizeof(meta_len), 1, fp) == 1);
     ok = ok && (fwrite(key, 1, key_len, fp) == key_len);
     ok = ok && (fwrite(source, 1, src_len, fp) == src_len);
+    ok = ok && (meta_len == 0 || fwrite(meta, 1, meta_len, fp) == meta_len);
 
     fflush(fp);
     fclose(fp);

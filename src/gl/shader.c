@@ -144,9 +144,10 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
         noerrorShim();
 }
 
-extern void shadercache_build_key(GLenum shader_type, const char* source, char* out, size_t outsz);
-extern int shadercache_load(const char* key, char** out_source);
-extern void shadercache_store(const char* key, const char* source);
+extern void shadercache_build_key(GLenum shader_type, const char* source, const void* extra, size_t extra_len,
+                                  char* out, size_t outsz);
+extern int shadercache_load(const char* key, char** out_source, void** out_meta, uint32_t* out_meta_len);
+extern void shadercache_store(const char* key, const char* source, const void* meta, uint32_t meta_len);
 
 void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLchar * const *string, const GLint *length) {
     char cacheKey[1024];
@@ -188,9 +189,24 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
             strcat(glshader->source, string[i]);
     }
 
-    shadercache_build_key(glshader->type, glshader->source, cacheKey, sizeof(cacheKey));
+    // ConvertShader reads the shader's need as well as its source and works out the need the link then merges
+    // (texcoord array or not, the texture units used...): the key takes the need going in, the entry keeps the
+    // one coming out. A hit without it had the converted text with the need of a shader never converted, and
+    // the link paired it with a vertex shader of the other texcoord layout (an ARB fragment program's
+    // _gl4es_TexCoord_N against _gl4es_TexCoord[N]: "varying not declared in the vertex shader").
+    shadercache_build_key(glshader->type, glshader->source, &glshader->need, sizeof(glshader->need),
+                          cacheKey, sizeof(cacheKey));
 
-    if (shadercache_load(cacheKey, &cachedSource)) {
+    void *cachedNeed = NULL;
+    uint32_t cachedNeedSize = 0;
+    if (shadercache_load(cacheKey, &cachedSource, &cachedNeed, &cachedNeedSize) &&
+        cachedNeedSize != sizeof(glshader->need)) {
+        free(cachedSource);
+        cachedSource = NULL;
+    }
+    if (cachedSource) {
+        memcpy(&glshader->need, cachedNeed, sizeof(glshader->need));
+        free(cachedNeed);
         if (glshader->converted) {
             free(glshader->converted);
             glshader->converted = NULL;
@@ -211,6 +227,7 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
 
         return;
     }
+    free(cachedNeed);
 
     LOAD_GLES2(glShaderSource);
     if (gles_glShaderSource) {
@@ -222,7 +239,7 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
 
         // save converted result to cache
         if (glshader->converted) {
-            shadercache_store(cacheKey, glshader->converted);
+            shadercache_store(cacheKey, glshader->converted, &glshader->need, sizeof(glshader->need));
             sources[0] = glshader->converted;
         } else {
             sources[0] = glshader->source;
