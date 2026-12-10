@@ -864,6 +864,7 @@ void APIENTRY_GL4ES fpe_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     LOAD_GLES(glDrawArrays);
     if(!fpe_linestrip_by_elements(mode, first, count))
         gles_glDrawArrays(mode, first, count);
+    if(globals4es.logerrors) errorGL_(__func__);   // the driver's error for this draw (LIBGL_LOGERRORS)
     free_scratch(&scratch);
 }
 
@@ -881,6 +882,7 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type, 
     }
     realize_bufferIndex();
     gles_glDrawElements(mode, count, type, indices);
+    if(globals4es.logerrors) errorGL_(__func__);   // the driver's error for this draw (LIBGL_LOGERRORS)
     if(use_vbo)
         wantBufferIndex(0);
     free_scratch(&scratch);
@@ -934,6 +936,7 @@ void APIENTRY_GL4ES fpe_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei 
         if(!fpe_linestrip_by_elements(mode, first, count))
             gles_glDrawArrays(mode, first, count);
     }
+    if(globals4es.logerrors) errorGL_(__func__);   // the driver's error for this draw (LIBGL_LOGERRORS)
     free_scratch(&scratch);
 }
 void APIENTRY_GL4ES fpe_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei primcount) {
@@ -995,6 +998,7 @@ void APIENTRY_GL4ES fpe_glDrawElementsInstanced(GLenum mode, GLsizei count, GLen
         }
         gles_glDrawElements(mode, count, type, inds);
     }
+    if(globals4es.logerrors) errorGL_(__func__);   // the driver's error for this draw (LIBGL_LOGERRORS)
     if(use_vbo)
         wantBufferIndex(0);
     free_scratch(&scratch);

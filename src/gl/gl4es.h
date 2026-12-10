@@ -125,7 +125,7 @@ static inline void errorGL_(const char* func) {	// next glGetError will be from 
 }
 #define errorGL() errorGL_(__func__)
 static inline void errorShim_(GLenum error, const char* func) {	// next glGetError will be "error" from gl4es
-    if(globals4es.logerrors)
+    if(globals4es.logerrors && error != GL_NO_ERROR)    // GL_NO_ERROR marks a call that set none
         gl4es_traceShimError(func, error);
     if(glstate->type_error && glstate->shim_error==GL_NO_ERROR)
 	    glstate->type_error = 1;

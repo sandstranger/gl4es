@@ -1,3 +1,4 @@
+#include "logs.h"
 #include "texture.h"
 
 #include "../glx/hardext.h"
@@ -610,6 +611,14 @@ void APIENTRY_GL4ES gl4es_glActiveTexture( GLenum texture ) {
     }
  
     if ((tmu<0) || (tmu>=hardext.maxtex)) {
+        if(globals4es.logerrors) {
+            // the unit itself, for the first few: the error trace names only the function
+            static int logged = 0;
+            if(logged < 8) {
+                ++logged;
+                LogPrintf("glActiveTexture(0x%04X): texture unit %d is outside 0..%d\n", texture, tmu, hardext.maxtex-1);
+            }
+        }
         errorShim(GL_INVALID_ENUM);
         return;
     }
