@@ -64,6 +64,13 @@ GLuint APIENTRY_GL4ES gl4es_glCreateShader(GLenum shaderType) {
     return shader;
 }
 
+// A shader made for the driver as it is (com.mobilerpgpack.phone's openPR06: the ARB programs' own GLSL ES,
+// android/arbglsl), "// gl4es:direct" its second line: no conversion, and none of the shader cache (it has its own)
+static int is_marked_direct(const char *source) {
+    const char *eol = strchr(source, '\n');
+    return eol != NULL && strncmp(eol + 1, "// gl4es:direct", 15) == 0;
+}
+
 static void shader_cache_pending_free(shader_t *glshader) {
     free(glshader->cache_key);
     free(glshader->cache_source);
@@ -205,6 +212,22 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
     } else {
         for (int i = 0; i < count; i++)
             strcat(glshader->source, string[i]);
+    }
+
+    if (is_marked_direct(glshader->source)) {
+        shader_cache_pending_free(glshader);
+        if (glshader->converted)
+            free(glshader->converted);
+        glshader->converted = strdup(glshader->source);
+        LOAD_GLES2(glShaderSource);
+        if (gles_glShaderSource) {
+            sources[0] = glshader->converted;
+            gles_glShaderSource(shader, 1, sources, NULL);
+            errorGL();
+        } else {
+            noerrorShim();
+        }
+        return;
     }
 
     // ConvertShader reads the shader's need as well as its source and works out the need the link then merges

@@ -1154,15 +1154,37 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
                 glprogram->fpe_cache = fpe_NewCache();
             glprogram = fpe_CustomShader_DefaultVertex(glprogram, &vertex_state);    // fetch from cache if exist or create it
             program = glprogram->id;
-        } else if(!fpe_IsEmpty(&state))
-        {
-            // need to create a new program for that...
-            DBG(printf("GLSL program %d need customization => ", program);)
-            if(!glprogram->fpe_cache)
-                glprogram->fpe_cache = fpe_NewCache();
-            glprogram = fpe_CustomShader(glprogram, &state);    // fetch from cache if exist or create it
-            program = glprogram->id;
-            DBG(printf("%d\n", program);)
+        } else {
+            // Only the clip planes, the alpha test and the shader blend change the program (fpe_CustomVertexShader,
+            // fpe_CustomFragmentShader): a copy for any other state (a texture unit's texenv or texgen left by the
+            // last fixed function draw) was the same program compiled again. And a program with no shader sources
+            // to copy (one from glProgramBinary) is drawn as it is.
+            fpe_state_t custom;
+            memset(&custom, 0, sizeof(custom));
+            custom.plane = state.plane;
+            if(state.alphatest && state.alphafunc != FPE_ALWAYS) {
+                custom.alphatest = state.alphatest;
+                custom.alphafunc = state.alphafunc;
+            }
+            if(state.blend_enable) {
+                custom.blend_enable = state.blend_enable;
+                custom.blendsrcrgb = state.blendsrcrgb;
+                custom.blendsrcalpha = state.blendsrcalpha;
+                custom.blenddstrgb = state.blenddstrgb;
+                custom.blenddstalpha = state.blenddstalpha;
+                custom.blendeqrgb = state.blendeqrgb;
+                custom.blendeqalpha = state.blendeqalpha;
+            }
+            if(!fpe_IsEmpty(&custom) && glprogram->last_vert && glprogram->last_frag)
+            {
+                // need to create a new program for that...
+                DBG(printf("GLSL program %d need customization => ", program);)
+                if(!glprogram->fpe_cache)
+                    glprogram->fpe_cache = fpe_NewCache();
+                glprogram = fpe_CustomShader(glprogram, &custom);    // fetch from cache if exist or create it
+                program = glprogram->id;
+                DBG(printf("%d\n", program);)
+            }
         }
         if(glstate->gleshard->program != program)
         {
